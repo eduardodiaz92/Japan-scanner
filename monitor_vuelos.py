@@ -15,13 +15,13 @@ import os
 import sqlite3
 import statistics
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
 # ----------------------------- CONFIGURACIÓN ------------------------------
 CONFIG = {
-   "origin": "MEX",
+    "origin": "MEX",
     "destinations": ["NRT"],            # agrega "HND" si te sirve Haneda
     # Barrido de fechas: sale cada `step_days` desde first hasta last_departure,
     # y regresa `trip_days` después. Cada par gasta 1 búsqueda de SerpApi por corrida.
@@ -47,6 +47,20 @@ BLOCKED_AIRPORTS = {
     # Canadá
     "YVR", "YYZ", "YUL", "YYC",
 }
+
+
+def build_date_pairs():
+    pairs = []
+    d = date.fromisoformat(CONFIG["first_departure"])
+    end = date.fromisoformat(CONFIG["last_departure"])
+    while d <= end:
+        ret = d + timedelta(days=CONFIG["trip_days"])
+        pairs.append((d.isoformat(), ret.isoformat()))
+        d += timedelta(days=CONFIG["step_days"])
+    limit = os.getenv("MAX_PAIRS", "").strip()      # para pruebas baratas
+    if limit.isdigit() and int(limit) > 0:
+        pairs = pairs[: int(limit)]
+    return pairs
 
 
 # ------------------------------ MODELO DE DATOS ---------------------------
@@ -202,15 +216,24 @@ def notify(text):
 
 
 # ----------------------------------- MAIN ---------------------------------
+def fmt(e):
+    return (f"• {e['depart']} → {e['ret']}  {e['airline']} {e['label']}: "
+            f"${e['price']:,.0f} {e['currency']}")
+
+
 def run(provider: Provider):
     con = init_db(CONFIG["db_path"])
+    pairs = build_date_pairs()
+    deals, all_best, errors = [], [], 0
+
     for dest in CONFIG["destinations"]:
-        for depart, ret in CONFIG["date_pairs"]:
+        for depart, ret in pairs:
             try:
                 offers = provider.fetch(
                     CONFIG["origin"], dest, depart, ret, CONFIG["currency"]
                 )
             except Exception as e:  # red caída, cuota agotada, etc.
+                errors += 1
                 print(f"Error consultando {dest} {depart}->{ret}: {e}")
                 continue
 
@@ -229,25 +252,42 @@ def run(provider: Provider):
                 avg = historical_mean(con, dest, depart, ret, best.airline, stops)
                 print(f"{dest} {depart}->{ret}: mejor {best.airline} "
                       f"{label(best)} ${best.price:,.0f} {best.currency}")
-
+                entry = {"depart": depart, "ret": ret, "airline": best.airline,
+                         "label": label(best), "price": best.price,
+                         "currency": best.currency, "link": best.link}
+                all_best.append(entry)
                 below = best.price <= CONFIG["alert_below"]
                 dropped = avg and best.price <= avg * (1 - CONFIG["alert_drop_pct"] / 100)
                 if below or dropped:
-                    msg = (f"✈️ {CONFIG['origin']}→{dest} {depart} / {ret}\n"
-                           f"{best.airline} {label(best)}: "
-                           f"${best.price:,.0f} {best.currency}")
-                    if avg:
-                        msg += f"\nPromedio histórico: ${avg:,.0f}"
-                    if best.stops > 0:
-                        msg += "\n⚠️ Verifica el tramo de regreso antes de comprar."
-                    if best.link:
-                        msg += f"\n{best.link}"
-                    notify(msg)
+                    deals.append(entry)
 
             for o in valid:
                 save(con, CONFIG["origin"], dest, o)
     con.commit()
     con.close()
+
+    # ---- Un solo mensaje por barrido ----
+    limit = f"${CONFIG['alert_below']:,.0f} {CONFIG['currency']}"
+    head = f"✈️ MEX→Japón · {len(pairs)} fechas revisadas · umbral {limit}"
+    warn = f"\n⚠️ {errors} consultas fallaron (¿cuota de SerpApi agotada?)" if errors else ""
+
+    if deals:
+        deals.sort(key=lambda e: e["price"])
+        lines = [fmt(e) for e in deals[:10]]
+        extra = f"\n…y {len(deals) - 10} más" if len(deals) > 10 else ""
+        msg = f"{head}\n🔥 Ofertas bajo el umbral:\n" + "\n".join(lines) + extra
+        if any(e["label"] != "directo" for e in deals[:10]):
+            msg += "\n⚠️ En vuelos con escala, verifica el tramo de regreso antes de comprar."
+        if deals[0]["link"]:
+            msg += f"\n{deals[0]['link']}"
+        notify(msg + warn)
+    elif CONFIG["always_send_summary"]:
+        if all_best:
+            cheapest = min(all_best, key=lambda e: e["price"])
+            notify(f"{head}\nSin ofertas bajo el umbral.\n"
+                   f"Lo más barato encontrado:\n{fmt(cheapest)}{warn}")
+        else:
+            notify(f"{head}\nNo se encontraron ofertas válidas.{warn}")
 
 
 if __name__ == "__main__":
