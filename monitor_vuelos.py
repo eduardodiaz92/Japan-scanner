@@ -21,18 +21,21 @@ import requests
 
 # ----------------------------- CONFIGURACIÓN ------------------------------
 CONFIG = {
-    "origin": "MEX",
+   "origin": "MEX",
     "destinations": ["NRT"],            # agrega "HND" si te sirve Haneda
-    "date_pairs": [                     # (salida, regreso) en YYYY-MM-DD
-        ("2027-03-20", "2027-04-03"),
-        ("2027-03-27", "2027-04-10"),
-    ],
+    # Barrido de fechas: sale cada `step_days` desde first hasta last_departure,
+    # y regresa `trip_days` después. Cada par gasta 1 búsqueda de SerpApi por corrida.
+    "first_departure": "2027-02-02",
+    "last_departure": "2027-12-01",
+    "step_days": 14,
+    "trip_days": 28,
     "airlines": {"AM", "NH"},           # Aeroméxico y ANA
     "max_stops": 1,                     # 0 = solo directos, 1 = permite 1 escala
     "allowed_layovers": {"MTY"},        # única escala aceptada (vuelos con 1 escala)
     "currency": "MXN",
-    "alert_below": 30000,               # avisa si el precio baja de esto
+    "alert_below": 35000,               # avisa si el precio baja de esto
     "alert_drop_pct": 8,                # o si cae X% vs. promedio histórico
+    "always_send_summary": True,        # manda resumen aunque no haya ofertas
     "db_path": "precios.db",
 }
 
