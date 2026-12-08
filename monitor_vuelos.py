@@ -124,6 +124,7 @@ class SerpApiProvider(Provider):
             "return_date": ret,
             "currency": currency,
             "hl": "es",
+            "gl": "mx",
             "type": "1",                                   # ida y vuelta
             "stops": "1" if CONFIG["max_stops"] == 0 else "2",  # 1=directo, 2=hasta 1 escala
             "api_key": self.api_key,
