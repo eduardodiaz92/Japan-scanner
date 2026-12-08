@@ -63,6 +63,10 @@ def build_date_pairs():
     return pairs
 
 
+# Nombres para mostrar en las alertas (código IATA -> nombre)
+AIRLINE_NAMES = {"AM": "Aeroméxico", "NH": "ANA"}
+
+
 # ------------------------------ MODELO DE DATOS ---------------------------
 @dataclass
 class Offer:
@@ -217,7 +221,8 @@ def notify(text):
 
 # ----------------------------------- MAIN ---------------------------------
 def fmt(e):
-    return (f"• {e['depart']} → {e['ret']}  {e['airline']} {e['label']}: "
+    name = AIRLINE_NAMES.get(e["airline"], e["airline"])
+    return (f"• {e['depart']} → {e['ret']}  {name} {e['label']}: "
             f"${e['price']:,.0f} {e['currency']}")
 
 
